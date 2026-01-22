@@ -1,0 +1,1520 @@
+library(Seurat)
+library(tidyverse)
+library(SingleR)
+library(org.Hs.eg.db)
+library(celldex)
+library(SingleCellExperiment)
+library("readxl")
+library(SBGNview)
+library(scuttle)
+library(scater)
+library(pathview)
+library(enrichR)
+library("ggupset")
+library(SummarizedExperiment)
+library(convertid)
+library(clusterProfiler)
+library(DOSE)
+library(ggstance)
+library(enrichplot)
+library(forcats)
+library(ggplot2)
+library("writexl")
+library(ggrepel)
+library(ggpubr)
+library(rrvgo)
+library(presto)
+library(simplifyEnrichment)
+library(dplyr)
+library(tidyr)
+library(gt)
+
+### Set the pathway of the files of the data###
+setwd("C:/Users/stavnaky/Desktop/Chen Sharon")
+### Read the data from the folders contain file of bacrodes, features and matrix, and create the seurat object###
+data <- list()
+folders <- list.dirs(path = getwd(), full.names = TRUE, recursive = FALSE)
+file_names <- list()
+file_names<- append(file_names,c("A","B","C1","C2","CK","E","F","G","H","J","K","L","M","N","O","P","Q","R","S1","S2","SK1","SK2","T","U","W"))
+
+for (k in 1:length(folders)){
+  
+  data[[k]]<-Read10X(folders[k])
+  
+}
+
+objects<-list()
+
+for (m in 1:length(folders)){
+  
+  objects[[m]]<-CreateSeuratObject(data[[m]], min.cells=3,min.features = 200) }
+### Add the name of each patient to the corresponding data###
+for (i in 1:25) {
+  objects[[i]]$orig.ident <- file_names[i]
+}
+num_list <- list()
+for (i in 2:25){
+  num_list <- append(num_list,i)
+}
+list_of_obj <- list()
+
+### Merge all of the seurat object files of all the patients###
+SeuratObjectmerge <- merge(x=objects[[1]], y=c(objects[[2]],objects[[3]],objects[[4]],objects[[5]],objects[[6]],objects[[7]],objects[[8]],objects[[9]],objects[[10]],objects[[11]],objects[[12]],objects[[13]],objects[[14]],objects[[15]],objects[[16]],objects[[17]],objects[[18]],objects[[19]],objects[[20]],objects[[21]],objects[[22]],objects[[23]],objects[[24]],objects[[25]])) 
+### Filtering and dividing the data###
+# QC tests
+View(SeuratObjectmerge@meta.data)
+
+SeuratObjectmerge[["percent.mt"]] <- PercentageFeatureSet(SeuratObjectmerge, pattern = "^MT-")
+View(SeuratObjectmerge@meta.data)
+
+VlnPlot(SeuratObjectmerge, features = c("nFeature_RNA", "nCount_RNA", "percent.mt"), ncol = 3)
+FeatureScatter(SeuratObjectmerge, feature1 = "nCount_RNA", feature2 = "nFeature_RNA") +
+  geom_smooth(method = 'lm')
+
+# Filteration, change the cat off according to the data. 
+SeuratObjectmerge <- subset(SeuratObjectmerge, subset = nFeature_RNA > 200 & nFeature_RNA < 5000 & 
+                              percent.mt < 5)
+
+
+# Normalize data
+
+SeuratObjectmerge <- NormalizeData(SeuratObjectmerge)
+str(SeuratObjectmerge)
+
+# 4. Identify highly variable features
+SeuratObjectmerge <- FindVariableFeatures(SeuratObjectmerge, selection.method = "vst", nfeatures = 2000)
+
+# Identify the 10 most highly variable genes
+top10 <- head(VariableFeatures(SeuratObjectmerge), 10)
+
+# plot variable features with and without labels
+plot1 <- VariableFeaturePlot(SeuratObjectmerge)
+LabelPoints(plot = plot1, points = top10)
+
+# Scaling 
+all.genes <- rownames(SeuratObjectmerge)
+SeuratObjectmerge <- ScaleData(SeuratObjectmerge)
+
+str(SeuratObjectmerge)
+
+# Perform Linear dimensional reduction
+SeuratObjectmerge <- RunPCA(SeuratObjectmerge, features = VariableFeatures(object = SeuratObjectmerge))
+
+# visualize PCA results
+print(SeuratObjectmerge[["pca"]], dims = 1:5, nfeatures = 5)
+DimHeatmap(SeuratObjectmerge, dims = 1, cells = 500, balanced = TRUE)
+
+
+# determine dimensionality of the data
+ElbowPlot(SeuratObjectmerge)
+
+# Clustering 
+SeuratObjectmerge <- FindNeighbors(SeuratObjectmerge, dims = 2:15)
+
+# understanding resolution
+SeuratObjectmerge <- FindClusters(SeuratObjectmerge, resolution = c(0.4))
+View(SeuratObjectmerge@meta.data)
+
+DimPlot(SeuratObjectmerge, group.by = "RNA_snn_res.0.4", label = TRUE)
+
+# setting identity of clusters
+Idents(SeuratObjectmerge)
+Idents(SeuratObjectmerge) <- "RNA_snn_res.0.4"
+Idents(SeuratObjectmerge)
+
+# non-linear dimensional reduction 
+SeuratObjectmerge <- RunUMAP(SeuratObjectmerge, dims = 2:15)
+DimPlot(SeuratObjectmerge, group.by = "RNA_snn_res.0.4", label = TRUE,reduction="umap")
+
+# individual clusters
+DimPlot(SeuratObjectmerge, reduction = "umap")
+
+# save and analyse, change the pathway
+saveRDS(SeuratObjectmerge, file = "C:/Users/User/Desktop/lab/for_R/umap.rds")
+
+# Filter the Triple negative breast cancer pateint 
+TNBC <- SeuratObjectmerge[,SeuratObjectmerge$BC_type=="TNBC"]
+
+# In a similar way, we will filter out all the cells that are not immune cells and remain with only the immune cells.
+# Based on the metadata of the article from which the data was taken 
+TNBC <- TNBC[,TNBC_1$cellType!=c("Tumor cells","Fibroblast","Endotilial")] 
+### Find the clusters in supervised and unsupervised methods###
+# Finding differential expressed features
+# Find all markers of cluster 1
+cluster1.markers <- FindMarkers(SeuratObjectmerge, ident.1 = 1, min.pct = 0.25)
+head(cluster1.markers, n = 5)
+
+# Find all markers distinguishing cluster 5 from clusters 0 and 3
+cluster5.markers <- FindMarkers(pbmc, ident.1 = 5, ident.2 = c(0, 3), min.pct = 0.25)
+head(cluster5.markers, n = 5)
+
+# find markers for every cluster compared to all remaining cells, report only the positive ones
+seurat.markers <- FindAllMarkers(SeuratObjectmerge, only.pos = TRUE, min.pct = 0.25, logfc.threshold = 0.25)
+
+# find markers for every cluster compared to all remaining cells, report only the positive ones
+top_markers<- markers_TNBC_for_cluster %>%group_by(cluster) %>%dplyr::filter(avg_log2FC > 1) %>%slice_head(n = 10) %>%ungroup() -> top10
+DoHeatmap(markers_TNBC_for_cluster, features = top10$gene) + NoLegend()
+# Search for the classification of the cells, based on the genes
+
+#Identify the cells using SingleR
+
+mob <- as.SingleCellExperiment(DietSeurat(SeuratObjectmerge))
+
+ref <- HumanPrimaryCellAtlasData()
+
+pred <- SingleR(mob,ref = ref, labels = ref$label.fine,check.missing = T)
+
+plotScoreHeatmap(pred,clusters = SeuratObjectmerge$RNA_snn_res.0.5, order.by = "clusters")
+
+SeuratObjectmerge$label.fine <- pred$pruned.labels
+
+#export and read label.fine
+
+me <- SeuratObjectmerge$label.fine
+write.table(me,"label.txt",sep = "\t",quote = F)
+
+#after changing the labels
+metadata <- read.table("label.txt",header = T,sep = "\t")
+
+SeuratObjectmerge$label.clean <- metadata$label
+
+# After combining the two ways to determine the type of cluster, change the name of the cluster 
+SeuratObjectmerge<- RenameIdents(SeuratObjectmerge, `0` = 'T cells')
+SeuratObjectmerge$Idents <- Idents(SeuratObjectmerge)
+
+# In a similar way, we will filter out all the cells that are not immune cells and remain with only the immune cells.
+
+### Checking the differences before and after the immunotherapy treatment, for each cell type separately.###
+TNBC_chen_combo<- readRDS("C:/Users/stavnaky/Desktop/Chen Sharon/TNBC_chen_combo.RDS")
+TNBC <- readRDS("C:/Users/stavnaky/Desktop/Chen Sharon/TNBC_1.rds")
+obj <- TNBC
+new_cluster_ids <- c(
+  "CD4_effector_memory" = "T cells",
+  "CD8_effector_memory" = "T cells",
+  "Activated_CD8"       = "T cells",
+  "TH1_CD4"             = "T cells",
+  "B_plasma_cell"       = "Plasma cells",
+  "B_memory"            = "B cells",
+  "Macrophages"         = "Macrophages",
+  "Monocyte"            = "Monocytes",
+  "DC"                  = "DCs"
+)
+
+# Create a new identity class with these broader labels
+obj$celltype_broad <- plyr::mapvalues(
+  x = Idents(obj),
+  from = names(new_cluster_ids),
+  to = new_cluster_ids
+)
+
+Idents(obj) <- obj$celltype_broad
+# Make a seurat object for control- without treatment and for the treated cells with Anti-PD1
+CTR <- obj[,obj$timepoint=="Pre"]
+PD1 <- obj[,obj$timepoint=="On"]
+# Create a cell type list
+
+Cell_list <- levels(unique(Idents(obj)))
+# Cell_list <- append(Cell_list,"all")
+Cell_list <- na.omit(Cell_list)
+# Create the lists for the calculations
+significant_genes <- data.frame()
+output_loop <- list()
+output_loop2 <- list()
+# Cell_list <- "all"
+# Calculate the log2FC and p value for comparison of before and after treatment in different cell types-
+for (CELL in Cell_list) {
+  # Create a seurat object for each cell in each condition
+  if(CELL == "all"){
+    cell_obj <- obj
+  }else{
+  cell_obj <- obj[,obj$celltype_broad==CELL]
+  }
+  CTR_CELL <- cell_obj[,cell_obj$timepoint=="Pre"]
+  PD1_CELL <- cell_obj[,cell_obj$timepoint=="On"]
+  
+  # Create a matrix of the normalized RNA expression
+  PD1_CELL_s <- as.matrix(PD1_CELL@assays$RNA@data)
+  CTR_CELL_s <- as.matrix(CTR_CELL@assays$RNA@data)
+  
+  # Sort row names of df2 based on the order of row names in df1
+  PD1_CELL_s <- PD1_CELL_s[match(rownames(CTR_CELL_s), rownames(PD1_CELL_s)),]
+  #Find the genes that are expressed in less then 19 cells
+
+  pd1_cutoff <- 20
+  ctr_cutoff <- 20
+  
+  pd1_cell_sum <- as.data.frame(apply(PD1_CELL_s, 1, function(X) sum(unlist(X) > 0)) >= pd1_cutoff)
+  ctr_cell_sum <- as.data.frame(apply(CTR_CELL_s, 1, function(X) sum(unlist(X) > 0)) >= ctr_cutoff)
+  # pd1_cell_sum <- as.data.frame(apply(PD1_CELL_s, 1, function(X) sum(unlist(X)>0))>19)
+  # ctr_cell_sum <- as.data.frame(apply(CTR_CELL_s, 1, function(X) sum(unlist(X)>0))>19)
+  list_of_gene_over_20 <- list()
+  for (number in 1:length(pd1_cell_sum$`apply(PD1_CELL_s, 1, function(X) sum(unlist(X) > 0)) >= pd1_cutoff`)) {
+    if ((pd1_cell_sum[number,]==ctr_cell_sum[number,])==T){
+      list_of_gene_over_20[number] <- row.names(pd1_cell_sum)[number]  
+    }    
+  }
+  
+  #Filter the genes that are expressed only in at least 20 cells 
+  PD1_CELL_s <- PD1_CELL_s[c(unlist(list_of_gene_over_20)),]
+  CTR_CELL_s <- CTR_CELL_s[c(unlist(list_of_gene_over_20)),]
+  # Calculate the log2FC for the mean expression of each gene, comparing before treatment to after treatment
+  v<-as.data.frame(log2(rowMeans((PD1_CELL@assays$RNA@data),na.rm = T)/rowMeans((CTR_CELL@assays$RNA@data),na.rm = T)))
+  colnames(v) <- "log2_FC"
+  v[sapply(v, is.infinite)] <- NA
+  v <- na.omit(v)
+  # Calculate the p value for the change in expression for each gene.
+  s <- as.data.frame(sapply(row.names(CTR_CELL_s), function(GENE_NAME) wilcox.test(CTR_CELL_s[GENE_NAME,],PD1_CELL_s[GENE_NAME,],alternative = c("two.sided"),exact=FALSE,paired=F)$p.value ))
+  s <- na.omit(s)
+  colnames(s)[1] <- "P.value"
+  v$row.name <- row.names(v)
+  # Preparation of tables to produce the unified data table
+  if (dim(s[1])[1]==1){ s <- as.data.frame(t(s))}
+  s$row.name <- row.names(s)
+  # Create unified data table
+  d <- merge(s,v,by= "row.name")
+  CELL <- sub(" ", "", CELL)
+  # calculate the q value
+  d$q.value <- p.adjust(d$P.value,method = "BH")
+  assign(paste0("log2FC_",CELL), d)
+  # Filter the significant changed
+  d$P.value<-as.numeric(d$P.value)
+  # TEMP<-d[which(d$q.value<0.1 ),]
+  # Temp2 <- d[which(d$q.value<0.1 & tolower(d$row.name) %in% tolower(matrisome$`Gene Symbol`)),]
+  if (dim(d)[1]!=0){
+    d$Cell <- CELL
+    output_loop[[CELL]]<-d}
+  assign(paste0("log2FC_",CELL), d)
+
+
+  #unite the lists to one df-
+  output_loop_df_TNBC_new_1_clusters <- do.call(rbind,output_loop)
+}
+#The Benjamini-Hochberg procedure is a widely used method for controlling the false discovery rate (FDR) when performing multiple hypothesis testing. It adjusts the p-values to give a q-value, which represents the minimum FDR at which the test may be called significant
+setwd("C:/Users/stavnaky/Desktop/Chen Sharon")
+save(output_loop_df_TNBC_new_1_clusters,file="output_loop_df_TNBC_new_clusters.Rda")
+
+# Analysis of differential expressed genes (DEG) and pathway analysis
+
+#volcano plot
+Cell_list <- unique(obj$Cell)
+
+for(CELL in Cell_list){
+  fotvolcano <- output_loop_df_TNBC_new_1_clusters[output_loop_df_TNBC_new_1_clusters$Cell==CELL,]
+  # add a column of NAs
+  fotvolcano$diffexpressed <- "NO"
+  fotvolcano$top20 <- NA
+  # if log2Foldchange > 0.6 and pvalue < 0.05, set as "UP" 
+  fotvolcano$diffexpressed[fotvolcano$log2_FC > 0.5 & fotvolcano$q.value < 0.1] <- "On"
+  # if log2Foldchange < -0.6 and pvalue < 0.05, set as "DOWN"
+  fotvolcano$diffexpressed[fotvolcano$log2_FC < -0.5 & fotvolcano$q.value < 0.1] <- "Pre"
+  
+  fotlist <- fotvolcano[fotvolcano$diffexpressed!="NO",]
+  fotlist <- fotlist[order(fotlist$P.value,decreasing = F), ]
+  fotlist_pre <- fotlist[fotlist$diffexpressed=="Pre",]
+  fotlist_on <- fotlist[fotlist$diffexpressed=="On",]
+  fotlist_pre <- head(fotlist_pre,n=40)
+  fotlist_on <- head(fotlist_on,n=40)
+  # Combine the two columns into a single column
+  top_20 <- c(fotlist_pre$row.name, fotlist_on$row.name)
+  # Create a new data frame with the combined column
+  top_20 <- data.frame(CombinedColumn = top_20)
+  fotvolcano$top20[which(fotvolcano$row.name %in% top_20$CombinedColumn)] <-fotvolcano$row.name[which(fotvolcano$row.name %in% top_20$CombinedColumn)]
+  for (NUM in 1:length(fotvolcano$row.name)) {
+    if (is.na(fotvolcano[NUM,7])==F){
+      if (fotvolcano[NUM, 3]<0.7 & -0.7<fotvolcano[NUM, 3]) {
+        fotvolcano[NUM, 7] <- NA
+      }
+    }
+  }
+  v <- ggplot(data = fotvolcano, aes(x = log2_FC, y = -log10(P.value), col = diffexpressed, label = top20)) +
+    geom_point() + 
+    geom_text(
+      aes(y = -log10(P.value) + 5),  # Slightly adjust label position above the points
+      size = 6,                       # Adjust text size
+      check_overlap = TRUE            # Prevent overlapping labels
+    ) + 
+    theme_minimal() +
+    scale_color_manual(values = c("black", "coral2", "cornflowerblue", "coral2", "cornflowerblue")) +
+    geom_vline(xintercept = c(-0.5, 0.5), col = "red") +
+    geom_hline(yintercept = -log10(0.1), col = "red") +
+    # scale_y_continuous(limits = c(0, 400)) +  # Set y-axis range
+    theme(
+      panel.background = element_rect(fill = "white", color = NA), # White background
+      panel.grid = element_blank(),  # Remove grid lines
+      axis.title.x = element_text(size = 16, face = "bold"),  # Increase x-axis label size
+      axis.title.y = element_text(size = 16, face = "bold")   # Increase y-axis label size
+    ) +
+    xlab("log2 Fold Change (log2_FC)") +  # Custom x-axis label
+    ylab("-log10(P-value)")               # Custom y-axis label
+  
+  # Print the plot
+  print(v)
+  
+}
+GO_results_list_allclusters <- list()
+treeplot_list_allclusters <- list()
+
+Cell_list <- unique(output_loop_df_TNBC_new_1_clusters$Cell)
+Cell_list <- "all"
+# Cell_list <- append(Cell_list,"all")
+Cell_list <- na.omit(Cell_list)
+# Cell_list <- "CD8"
+for(CELL in Cell_list){
+  tryCatch({
+  message(paste(sep=" ","Celltype = ",CELL))
+  log2FC_cell <- output_loop_df_TNBC_new_1_clusters[output_loop_df_TNBC_new_1_clusters$Cell==CELL,]
+  log2FC_cell <- log2FC_cell[log2FC_cell$q.value<0.1,]
+    
+  ids<- convertId2(as.character(log2FC_cell$row.name),species = "Human")
+  log2FC_cell$ENSEMBL<-ids
+  ids <- na.omit(ids)
+  ids<-bitr(ids,fromType = "ENSEMBL", toType = "ENTREZID", OrgDb=org.Hs.eg.db)
+  dedup_ids = ids[!duplicated(ids[c("ENSEMBL")]),]
+  deg2 = log2FC_cell[log2FC_cell$ENSEMBL %in% dedup_ids$ENSEMBL,]
+  deg2<- merge(deg2,dedup_ids,by="ENSEMBL",all=T)
+  gene_list <- deg2$log2_FC
+  names(gene_list) <- deg2$ENTREZID
+  gene_list <- sort(gene_list,decreasing = T)
+  gene_list <- na.omit(gene_list)
+  gene_list <- gene_list[!duplicated(names(gene_list))]
+
+  # gene_list <- gene_list[-which(duplicated(names(gene_list)))]
+
+  library(stats)
+  library(clusterProfiler)
+  library(org.Hs.eg.db)
+  library(stats)
+  GO_results <- gseGO(gene = gene_list, OrgDb = "org.Hs.eg.db", ont = "BP",minGSSize = 10,BPPARAM = BiocParallel::SerialParam())
+  
+  enrichres2 <- pairwise_termsim(GO_results) # calculate pairwise similarities of the enriched terms using Jaccard’s similarity index
+  g1<-treeplot(enrichres2,fontsize = 4)
+  treeplot(enrichres2,fontsize=3)  # Adjust the value as needed
+  GO_results_list_allclusters[[CELL]] <- GO_results
+  treeplot_list_allclusters[[CELL]] <- g1
+  # assign(paste0("Go_result3_",CELL), GO_results)
+  # assign(paste0("treeplot3_",CELL), g1)
+  },error=function(e){
+  message(conditionMessage(e))
+  })
+}
+#Save output to Rdata
+save(GO_results_list_allclusters, file = "GO_results_list_only_all_10092025.RData")
+#Load Rdata
+load("GO_results_list.RData")
+#Save figure
+setwd("C:/Users/stavnaky/Desktop/Chen Sharon/Treeplots_2_percent_filter_and_correct_all_definition_10092025")
+for(cellType in names(GO_results_list_allclusters)){
+  truncate_labels <- function(x, n = 40) {
+    sapply(as.character(x), function(s) if (nchar(s) > n) paste0(substr(s, 1, n), "...") else s)
+  }
+  
+  go <- GO_results_list_allclusters[[cellType]]
+  go@result$Description <- truncate_labels(go@result$Description, 35)
+  
+  enrich <- pairwise_termsim(go)
+  treeplot_celltype <- treeplot(enrich, fontsize = 4,
+                                label_format_cladelab = 20)
+  final_plot <- 
+    treeplot_celltype + ggtitle(paste(sep="",cellType," treeplot")) +
+    theme(
+      plot.title = element_text(hjust = 0.5, size = 16),
+      legend.position = "left"
+    )
+  ggsave(filename = paste(sep="_",cellType,"Treeplot_allgenes.pdf")
+         ,plot = final_plot,dpi=1200,width = 14,height=10)
+  ggsave(filename = paste(sep="_",cellType,"Treeplot_allgenes.png")
+         ,plot = final_plot,dpi=1200,width = 14,height=10)
+}
+## filter the activated CD8 T cells 
+ac_CD8_seurat <- TNBC[,TNBC$Idents_new6 == "Activated_CD8"]
+ac_CD8_seurat_on <- ac_CD8_seurat[,ac_CD8_seurat$timepoint == "On"]
+ac_CD8_seurat_pre <- ac_CD8_seurat[,ac_CD8_seurat$timepoint == "Pre"]
+# Compare the ECM assembly genes expression, before and after treatment 
+gene_list <- c("BMP1","LOX","LOXL1","LOXL2")
+# Create a table of gene expression of each gene in all of the activated CD8 cells
+for (gene in gene_list){
+  gene_on <- as.data.frame(t(ac_CD8_seurat_on@assays$RNA@data[gene, ]))
+  gene_pre <- as.data.frame(t(ac_CD8_seurat_pre@assays$RNA@data[gene, ]))
+  gene_on <- t(gene_on)
+  gene_pre <- t(gene_pre)
+  gene_on <- as.data.frame(gene_on)
+  gene_pre <- as.data.frame(gene_pre)
+  colnames(gene_on)[1] <- "expression levels"
+  colnames(gene_pre)[1] <- "expression levels"
+  gene_on$CellType <- "Activated CD8"
+  gene_pre$CellType <- "Activated CD8"
+  gene_on$cell <- rownames(gene_on)
+  gene_pre$cell <- rownames(gene_pre)
+  gene_on$Timepoint <- "On"
+  gene_pre$Timepoint <- "Pre"
+  
+  gene_final_Table <- merge.data.frame(gene_on,gene_pre,all = T)
+  assign(paste0(gene,"_finaltable"), gene_final_Table)
+}
+# Prepere the data to violin and box plot
+for (gene in gene_list){
+  gene_on <- dataof_cd8on[gene,]
+  #gene_on <- gene_on[gene_on>0]
+  gene_on <- as.data.frame(gene_on)
+  gene_pre <- dataof_cd8pre[gene,]
+  #gene_pre <- gene_pre[gene_pre>0]
+  gene_pre <- as.data.frame(gene_pre)
+  colnames(gene_on)[1] <- "expression levels"
+  colnames(gene_pre)[1] <- "expression levels"
+  gene_on$CellType <- "Activated CD8"
+  gene_pre$CellType <- "Activated CD8"
+  gene_on$cell <- rownames(gene_on)
+  gene_pre$cell <- rownames(gene_pre)
+  gene_on$Timepoint <- "On"
+  gene_pre$Timepoint <- "Pre"
+  p <- wilcox.test(gene_pre$`expression levels`,gene_on$`expression levels`,alternative = c("two.sided"),exact=FALSE)
+  gene_final_Table <- merge.data.frame(gene_on,gene_pre,all = T)
+  gene_final_Table$p_val <- p$p.value
+  gene_final_Table$Timepoint <- factor(gene_final_Table$Timepoint, levels = c("Pre", "On"))
+  assign(paste0(gene,"_finaltable"), gene_final_Table)
+} 
+
+# Create the violin and box plot of each assembly gene
+
+G1 <- ggplot(LOX_finaltable, aes(x = CellType, y = `expression levels`, fill = Timepoint)) +
+  geom_violin(trim = TRUE, position = position_dodge(0.9), alpha = 0.6) +  # Violin plot with dodge
+  geom_boxplot(width = 0.2, position = position_dodge(0.9), outlier.shape = NA) +  # Boxplot inside violins
+  geom_jitter(aes(color = Timepoint), position = position_dodge(0.9), size = 2, alpha = 0.8) + 
+  scale_fill_manual(values = c("Pre" = "cornflowerblue", "On" = "lightcoral")) +  # Ensure correct color mapping
+  scale_color_manual(values = c("Pre" = "darkslategray1", "On" = "orange")) +  # Jitter point colors
+  # Add manual significance bar with geom_segment
+  geom_segment(aes(x = 0.75, xend = 1.25, y = 1.95, yend = 1.95), color = "black") +  # Horizontal line
+  geom_segment(aes(x = 0.75, xend = 0.75, y = 1.85, yend = 1.95), color = "black") +  # Left vertical tip
+  geom_segment(aes(x = 1.25, xend = 1.25, y = 1.85, yend = 1.95), color = "black") +  # Right vertical tip
+  # Add p-value annotation
+  annotate("text", x = 1, y = 2, label = "NS") +  # Text annotation for the p-value
+  # Jitter points without width
+  labs(title = "LOX Expression in CD8 Cells", x = "Cell Type", y = "LOX Expression Level") +
+  theme_minimal() +
+  theme(legend.position = "top")
+
+
+
+G2 <- ggplot(LOXL1_finaltable, aes(x = CellType, y = `expression levels`, fill = Timepoint)) +
+  geom_violin(trim = TRUE, position = position_dodge(0.9), alpha = 0.6) +  # Violin plot with dodge
+  geom_boxplot(width = 0.2, position = position_dodge(0.9), outlier.shape = NA) +  # Boxplot inside violins
+  geom_jitter(aes(color = Timepoint), position = position_dodge(0.9), size = 2, alpha = 0.8) + 
+  scale_fill_manual(values = c("Pre" = "cornflowerblue", "On" = "lightcoral")) +  # Ensure correct color mapping
+  scale_color_manual(values = c("Pre" = "darkslategray1", "On" = "orange")) +  # Jitter point colors
+  # Add manual significance bar with geom_segment
+  geom_segment(aes(x = 0.75, xend = 1.25, y = 1.95, yend = 1.95), color = "black") +  # Horizontal line
+  geom_segment(aes(x = 0.75, xend = 0.75, y = 1.85, yend = 1.95), color = "black") +  # Left vertical tip
+  geom_segment(aes(x = 1.25, xend = 1.25, y = 1.85, yend = 1.95), color = "black") +  # Right vertical tip
+  # Add p-value annotation
+  annotate("text", x = 1, y = 2, label = "NS") +  # Text annotation for the p-value
+  # Jitter points without width
+  labs(title = "LOXL1 Expression in CD8 Cells", x = "Cell Type", y = "LOXL1 Expression Level") +
+  theme_minimal() +
+  theme(legend.position = "top")
+
+G3 <- ggplot(LOXL2_finaltable, aes(x = CellType, y = `expression levels`, fill = Timepoint)) +
+  geom_violin(trim = TRUE, position = position_dodge(0.9), alpha = 0.6) +  # Violin plot with dodge
+  geom_boxplot(width = 0.2, position = position_dodge(0.9), outlier.shape = NA) +  # Boxplot inside violins
+  geom_jitter(aes(color = Timepoint), position = position_dodge(0.9), size = 2, alpha = 0.8) + 
+  scale_fill_manual(values = c("Pre" = "cornflowerblue", "On" = "lightcoral")) +  # Ensure correct color mapping
+  scale_color_manual(values = c("Pre" = "darkslategray1", "On" = "orange")) +  # Jitter point colors
+  # Add manual significance bar with geom_segment
+  geom_segment(aes(x = 0.75, xend = 1.25, y = 1.95, yend = 1.95), color = "black") +  # Horizontal line
+  geom_segment(aes(x = 0.75, xend = 0.75, y = 1.85, yend = 1.95), color = "black") +  # Left vertical tip
+  geom_segment(aes(x = 1.25, xend = 1.25, y = 1.85, yend = 1.95), color = "black") +  # Right vertical tip
+  # Add p-value annotation
+  annotate("text", x = 1, y = 2, label = "NS") +  # Text annotation for the p-value
+  # Jitter points without width
+  labs(title = "LOXL2 Expression in CD8 Cells", x = "Cell Type", y = "LOXL2 Expression Level") +
+  theme_minimal() +
+  theme(legend.position = "top")
+
+
+G4 <- ggplot(BMP1_finaltable, aes(x = CellType, y = `expression levels`, fill = Timepoint)) +
+  geom_violin(trim = TRUE, position = position_dodge(0.9), alpha = 0.6) +  # Violin plot with dodge
+  geom_boxplot(width = 0.2, position = position_dodge(0.9), outlier.shape = NA) +  # Boxplot inside violins
+  geom_jitter(aes(color = Timepoint), position = position_dodge(0.9), size = 2, alpha = 0.8) + 
+  scale_fill_manual(values = c("Pre" = "cornflowerblue", "On" = "lightcoral")) +  # Ensure correct color mapping
+  scale_color_manual(values = c("Pre" = "darkslategray1", "On" = "orange")) +  # Jitter point colors
+  # Add manual significance bar with geom_segment
+  geom_segment(aes(x = 0.75, xend = 1.25, y = 1.95, yend = 1.95), color = "black") +  # Horizontal line
+  geom_segment(aes(x = 0.75, xend = 0.75, y = 1.85, yend = 1.95), color = "black") +  # Left vertical tip
+  geom_segment(aes(x = 1.25, xend = 1.25, y = 1.85, yend = 1.95), color = "black") +  # Right vertical tip
+  # Add p-value annotation
+  annotate("text", x = 1, y = 2, label = "*") +  # Text annotation for the p-value
+  # Jitter points without width
+  labs(title = "BMP1 Expression in CD8 Cells", x = "Cell Type", y = "BMP1 Expression Level") +
+  theme_minimal() +
+  theme(legend.position = "top")
+
+G1+G2+G3+G4
+obj <- readRDS("C:/Users/stavnaky/Desktop/Chen Sharon/TNBC_1.rds")
+activated_cd8_on <- subset(
+  obj, 
+  subset = Idents_new6 == "Activated_CD8" & timepoint == "On"
+)
+activated_cd8_bmp1_on <- subset(
+  obj, 
+  subset = Idents_new6 == "Activated_CD8" & BMP1 > 0 & timepoint == "On"
+)
+
+activated_cd8_bmp1_pre <- subset(
+  obj, 
+  subset = Idents_new6 == "Activated_CD8" & BMP1 > 0 & timepoint == "Pre"
+)
+activated_cd8_total_on <- subset(
+  obj, 
+  subset = Idents_new6 == "Activated_CD8" & timepoint == "On"
+)
+activated_cd8_total_pre <- subset(
+  obj, 
+  subset = Idents_new6 == "Activated_CD8" & timepoint == "Pre"
+)
+activated_cd8 <- subset(
+  obj, 
+  subset = Idents_new6 == "Activated_CD8"
+)
+cells_to_highlight <- colnames(obj)[
+  obj$Idents_new6 == "Activated_CD8" & obj@assays$RNA@data["BMP1", ] > 0
+]
+
+# Plot UMAP with highlighted cells
+DimPlot(obj, reduction = "umap", cells.highlight = list("BMP1+ Activated_CD8" = cells_to_highlight), 
+        cols.highlight = "red", cols = "lightgray") +
+  ggtitle("Highlight: BMP1+ Activated_CD8 Cells")
+DimPlot(activated_cd8_on)
+num_activated_cd8_bmp1_pre <- length(activated_cd8_bmp1_pre$orig.ident)
+num_activated_cd8_bmp1_on <- length(activated_cd8_bmp1_on$orig.ident)
+num_activated_cd8_total_pre <- length(activated_cd8_total_pre$orig.ident)
+num_activated_cd8_total_on <- length(activated_cd8_total_on$orig.ident)
+num_activated_cd8_no_bmp1_pre <- num_activated_cd8_total_pre - num_activated_cd8_bmp1_pre
+num_activated_cd8_no_bmp1_on <- num_activated_cd8_total_on - num_activated_cd8_bmp1_on
+
+cont.table <- matrix(c(num_activated_cd8_bmp1_pre,num_activated_cd8_no_bmp1_pre,
+                       num_activated_cd8_bmp1_on,num_activated_cd8_no_bmp1_on),
+nrow=2, byrow=TRUE)
+
+dimnames(cont.table) <- list(
+  Timepoint = c("Pre", "On"),
+  BMP1 = c("BMP1+", "BMP1-")
+)
+
+fisher.test(cont.table)
+
+VlnPlot(activated_cd8,split.by = "timepoint",features="BMP1",pt.size = 2)
+VlnPlot(activated_cd8, features = "BMP1", group.by ="timepoint",pt.size=1)
+library(ggpubr)
+
+df <- FetchData(activated_cd8, vars = c("BMP1", "timepoint"))
+
+library(ggplot2)
+
+ggplot(df, aes(x = timepoint, y = BMP1)) +
+  geom_violin(fill = "lightblue") +
+  geom_jitter(width = 0.05, size = 2, alpha = 0.5, color = "black") +
+  theme_minimal() +
+  labs(title = "BMP1 Expression by Sample",
+       x = "Sample", y = "Log-normalized Expression")
+
+library(ggpubr)
+ggplot(df, aes(x = timepoint, y = BMP1, fill = timepoint)) +
+  geom_boxplot(width = 0.6, outlier.shape = NA, alpha = 0.7, color = "black") +
+  geom_jitter(width = 0.05, size = 2, alpha = 0.5, color = "black") +
+  stat_compare_means(method = "wilcox.test", label.y = max(df$BMP1) * 1.05) +
+  scale_fill_manual(values = c("Pre" = "#00BFC4", "On" = "#F8766D")) +
+  theme_minimal(base_size = 14) +
+  theme(
+    legend.position = "none",
+    panel.grid = element_blank(),
+    axis.title.x = element_blank(),
+    axis.text.x = element_text(size = 12),
+    axis.title.y = element_text(size = 14),
+    plot.title = element_text(size = 16, hjust = 0.5)
+  ) +
+  labs(
+    y = "BMP1 Expression (log-normalized)",
+    title = "BMP1 Expression in Activated CD8 T Cells (Pre vs. On)"
+  )
+
+#activated_cd8
+obj<-activated_cd8
+gene_list <- c("BMP1","LOX","LOXL1","LOXL2")
+gene_list_df <- read_tsv("C:/Users/stavnaky/Desktop/Chen Sharon/oncogenes_cosmic_tiers_1_and_2.tsv")
+gene_list <- gene_list_df$`Gene Symbol`
+results <- data.frame(
+  gene = character(),
+  p_value = numeric(),
+  odds_ratio = numeric(),
+  stringsAsFactors = FALSE
+)
+
+# Loop through each gene
+for (gene in gene_list) {
+  # Fetch gene expression
+  tryCatch(expr = 
+             expr <- FetchData(obj, vars = gene)[, 1],
+          error=function(e){
+            message("boom")
+          }
+  )
+          
+
+  # Define binary expression: expressed = TRUE if > 0
+  expr_binary <- expr > 0
+
+  # Get treatment info
+  treatment <- obj$timepoint  # assuming this is in obj@meta.data
+
+  # Build contingency table
+  contingency <- table(Expression = expr_binary, Treatment = treatment)
+  print(gene)
+  print(contingency)
+  # Skip if not enough data for Fisher test
+  if (all(dim(contingency) == c(2, 2))) {
+    test <- fisher.test(contingency)
+
+    # Save results
+    results <- rbind(results, data.frame(
+      gene = gene,
+      p_value = test$p.value,
+      odds_ratio = test$estimate
+    ))
+  }
+}
+results_sorted <- results[order(-results$odds_ratio), ]
+
+
+library(ggplot2)
+
+# Make sure log2(odds ratio) is in the data
+results$log_odds <- log2(results$odds_ratio)
+
+# Optional: adjust p-values (e.g., FDR)
+results$FDR <- p.adjust(results$p_value, method = "fdr")
+
+# Plot log odd ratios
+ggplot(results, aes(x = log_odds, y = reorder(gene, log_odds), color = FDR)) +
+  geom_point(size = 3) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray") +
+  scale_color_gradient(low = "red", high = "blue", name = "FDR") +
+  labs(
+    x = "log2(Odds Ratio)",
+    y = "Gene",
+    title = "Differential Expression by Fisher's Test"
+  ) +
+  theme_minimal()
+
+
+# Plot raw odd ratios
+ggplot(results, aes(x = odds_ratio, y = reorder(gene, log_odds), color = FDR)) +
+  geom_point(size = 3) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray") +
+  scale_color_gradient(low = "red", high = "blue", name = "FDR") +
+  labs(
+    x = "Odds Ratio",
+    y = "Gene",
+    title = "Differential Expression by Fisher's Test"
+  ) +
+  theme_minimal()
+
+
+#Volcano plots
+library(ggplot2)
+
+# log2(odds ratio)
+results$log_odds <- log2(results$odds_ratio)
+
+# -log10 of FDR (or use p_value if preferred)
+results$neg_log10_fdr <- -log10(results$FDR)
+
+# Optional: define significance threshold
+results$Significant <- results$FDR < 0.05
+
+ggplot(results, aes(x = log_odds, y = neg_log10_fdr)) +
+  geom_point(aes(color = Significant), alpha = 0.7, size = 2) +
+  scale_color_manual(values = c("gray", "red")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed", color = "black") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "black") +
+  labs(
+    title = "Volcano Plot: Differential Expression",
+    x = "log2(Odds Ratio)",
+    y = "-log10(FDR)",
+    color = "FDR < 0.05"
+  ) +
+  theme_minimal()
+
+
+
+#Differential Expression
+
+de_results <- FindMarkers(
+  object = obj,
+  ident.1 = "On",
+  ident.2 = "Pre",
+  group.by = "timepoint",
+  test.use = "wilcox"  # or "MAST", "DESeq2", etc.
+)
+de_results_oncogenes <- de_results[rownames(de_results) %in% gene_list,]
+
+
+#Volcano plots for DE
+
+
+# Add columns if needed
+de_results_oncogenes$gene <- rownames(de_results_oncogenes)
+de_results_oncogenes$log_pval <- -log10(de_results_oncogenes$p_val_adj)
+de_results_oncogenes$Significant <- de_results_oncogenes$p_val_adj < 0.05
+
+# Plot
+ggplot(de_results_oncogenes, aes(x = avg_log2FC, y = log_pval)) +
+  geom_point(aes(color = Significant), alpha = 0.7, size = 2) +
+  scale_color_manual(values = c("gray", "red")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed", color = "black") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "black") +
+  labs(
+    title = "Volcano Plot: Differential Expression",
+    x = "log2 Fold Change (avg_log2FC)",
+    y = "-log10(FDR-adjusted p-value)",
+    color = "Significant"
+  ) +
+  theme_minimal()
+
+rownames(head(de_results_oncogenes[order(de_results_oncogenes$avg_log2FC,decreasing = T) & de_results_oncogenes$Significant==TRUE,]))
+
+de_results_oncogenes_significant = de_results_oncogenes[de_results_oncogenes$Significant==T,]
+de_results_oncogenes_significant[order(de_results_oncogenes_significant$avg_log2FC,decreasing = T),]
+
+
+# Rename clusters
+
+# Define the mapping from fine clusters to broader categories
+new_cluster_ids <- c(
+  "CD4_effector_memory" = "T cells",
+  "CD8_effector_memory" = "T cells",
+  "Activated_CD8"       = "T cells",
+  "TH1_CD4"             = "T cells",
+  "B_plasma_cell"       = "Plasma cells",
+  "B_memory"            = "B cells",
+  "Macrophages"         = "Macrophages",
+  "Monocyte"            = "Monocytes",
+  "DC"                  = "DCs"
+)
+
+# Create a new identity class with these broader labels
+obj$celltype_broad <- plyr::mapvalues(
+  x = Idents(obj),
+  from = names(new_cluster_ids),
+  to = new_cluster_ids
+)
+
+n <- length(unique(obj$celltype_broad))
+# colors <- RColorBrewer::brewer.pal(n, "Set3")  # or use other palette names like "Paired", "Dark2"
+custom_colors <- c(
+    "T cells" = "#1f77b4",
+    "B cells" = "#ff7f0e",
+    "Macrophages" = "#2ca02c",
+    "Monocytes" = "#d62728",
+    "DCs" = "#9467bd",
+    "Plasma cells" = "#8c564b"
+  )
+p <- DimPlot(obj, group.by = "celltype_broad", label = TRUE, repel = TRUE,
+             label.size = 4, label.box = TRUE, pt.size = 0.8)
+
+# Now modify label box fill
+p <- p + theme(
+  legend.text = element_text(size = 18),
+  axis.text.x = element_text(size = 14),  # enlarge x-axis ticks
+  axis.text.y = element_text(size = 14),   # enlarge y-axis ticks
+  axis.title.x = element_text(size = 16),
+  axis.title.y = element_text(size = 16)
+) +
+  scale_fill_manual(values = rep("white", length(unique(Idents(obj)))))+
+  ggtitle("")+
+  scale_color_manual(values = custom_colors)
+
+  ggsave("Fig1A.png", plot = p, width = 8, height = 6, dpi = 1200)
+  ggsave("Fig1A.pdf", plot = p, width = 8, height = 6, dpi = 1200)
+  
+  # scale_color_manual(values = c(
+  #   "T cells" = "#1f77b4",
+  #   "B cells" = "#ff7f0e",
+  #   "Macrophages" = "#2ca02c",
+  #   "Monocytes" = "#d62728",
+  #   "DCs" = "#9467bd",
+  #   "Plasma cells" = "#8c564b"
+  # ))
+#palette
+#label box
+
+  
+#Fig1B
+  
+  Idents(obj) <- "timepoint"
+  
+  # 2. Run differential expression: "On" vs "Pre"
+  de_markers <- FindMarkers(obj, ident.1 = "On", ident.2 = "Pre",
+                            logfc.threshold = 0, test.use = "wilcox")
+  
+  # 3. Add gene names and diff expression category
+  de_markers$gene <- rownames(de_markers)
+  de_markers$diffexpressed <- "NO"
+  de_markers$diffexpressed[de_markers$avg_log2FC > 1 & de_markers$p_val_adj < 0.05] <- "On"
+  de_markers$diffexpressed[de_markers$avg_log2FC < -1 & de_markers$p_val_adj < 0.05] <- "Pre"
+  
+  # 4. Label top genes (optional)
+  top_genes <- de_markers %>%
+    filter(diffexpressed != "NO") %>%
+    group_by(diffexpressed) %>%
+    top_n(15, wt = -p_val_adj)
+  
+  # 5. Make the volcano plot
+  p<- ggplot(de_markers, aes(x = avg_log2FC, y = -log10(p_val_adj), color = diffexpressed)) +
+    geom_point(size = 1) +
+    geom_vline(xintercept = c(-1, 1), col = "red", linetype = "dashed") +
+    geom_hline(yintercept = -log10(0.05), col = "red", linetype = "dashed") +
+    scale_color_manual(values = c("Pre" = "cornflowerblue", "On" = "tomato", "NO" = "black")) +
+    geom_text_repel(data = top_genes,
+                    aes(label = gene),
+                    size = 4, max.overlaps = 500, show.legend = FALSE) +
+    labs(x = "log2FC", y = expression(-log[10](adj.~p~value))) +
+    
+    theme_minimal(base_size = 18)
+  
+  ggsave("Fig1B.png", plot = p, width = 10, height = 8, dpi = 600)
+  ggsave("Fig1B.pdf", plot = p, width = 10, height = 8, dpi = 600)
+  
+  
+  # Get the data with celltype_broad and timepoint
+  Idents(obj) = "celltype_broad"
+  df <- obj@meta.data %>%
+    select(celltype_broad, timepoint) %>%
+    group_by(celltype_broad, timepoint) %>%
+    summarise(count = n(), .groups = "drop") %>%
+    group_by(celltype_broad) %>%
+    mutate(percentage = 100 * count / sum(count))
+
+  meta <- obj@meta.data %>%
+    select(patient_id, timepoint, celltype_broad)
+  
+  # Remove NA values in celltype_broad (if any)
+  meta <- meta %>% filter(!is.na(celltype_broad))
+  
+  # Count cells per patient per cell type
+  cell_counts <- meta %>%
+    group_by(patient_id, timepoint, celltype_broad) %>%
+    summarise(count = n(), .groups = "drop")
+  
+  # Total number of cells per patient
+  total_counts <- meta %>%
+    group_by(patient_id, timepoint) %>%
+    summarise(total = n(), .groups = "drop")
+  
+  # Join and compute percentages
+  df <- left_join(cell_counts, total_counts,
+                  by = c("patient_id", "timepoint")) %>%
+    mutate(percentage = 100 * count / total)
+  
+  # View
+  head(df)
+  
+  df$timepoint <- factor(df$timepoint,levels=c("Pre","On"))
+  
+  p<-ggplot(df, aes(x = timepoint, y = percentage, color = timepoint)) +
+    geom_violin(scale = "width", trim = TRUE) +
+    geom_jitter(width = 0.15, size = 1, alpha = 0.7) +
+    geom_boxplot(width = 0.1, color = "black", outlier.colour = NA) +
+    theme_bw(base_size = 17) +
+    labs(y = "Percentage of cells per patient",
+         x = "Cell Type",
+         fill = "Timepoint",
+         color = "Timepoint") +  # ensure the color legend is labeled
+    theme(axis.text.x = element_text(angle = 0)) +
+    facet_wrap(~celltype_broad) +
+    stat_compare_means(label.y = 80) +
+    guides(color = guide_legend(override.aes = list(
+      shape = 16,    # solid circle
+      size = 1,      # increase size
+      linetype = 1   # remove line (if line appears)
+    )))
+  ggsave("Supp_Fig1A.pdf", plot = p, width = 10, height = 8, dpi = 600)
+  ggsave("Supp_Fig1A.png", plot = p, width = 10, height = 8, dpi = 600)
+  
+  
+  
+  #Fig 3
+  t_cells <- subset(obj, subset = startsWith(label.fine, "T_cell:")&
+                      celltype_broad=="T cells")
+  t_cells$label.fine.trimmed = gsub(x = t_cells$label.fine, 
+                                    pattern="T_cell:",replacement = "")
+  DimPlot(t_cells,group.by = "label.fine")
+  
+  n <- length(unique(t_cells$label.fine)) 
+  # colors <- RColorBrewer::brewer.pal(n, "Set3")  # or use other palette names like "Paired", "Dark2"
+  custom_colors <- c(
+    "#1f77b4","#ff7f0e","#2ca02c","#d62728","#9467bd","#8c564b",
+    "#AA336A", "#5D3FD3","#F88379","#191970", "#7393B3", "#8A9A5B"
+  )
+  p <- DimPlot(t_cells, group.by = "Idents_new6", label = TRUE, repel = TRUE,
+               label.size = 4, label.box = TRUE, pt.size = 0.8)
+  
+  # Now modify label box fill
+  p <- p + theme(
+    legend.text = element_text(size = 16),
+    axis.text.x = element_text(size = 14),  # enlarge x-axis ticks
+    axis.text.y = element_text(size = 14),   # enlarge y-axis ticks
+    axis.title.x = element_text(size = 16),
+    axis.title.y = element_text(size = 16)
+  ) +
+    scale_fill_manual(values = rep("white", n))+
+    ggtitle("")+
+    scale_color_manual(values = custom_colors)
+  p
+  ggsave(filename="Fig3A.png", plot = p, width = 8, height = 6, dpi = 1200)
+  ggsave(filename="Fig3A.pdf", plot = p, width = 8, height = 6, dpi = 1200)
+  #Question- how fine should the labels be?
+  
+  #Fig3B
+  setwd("C:/Users/stavnaky/Desktop/Chen Sharon")
+  load("output_loop_df_TNBC_new_clusters1.RDA")
+  load("output_loop_df_TNBC_clusters_allclusters.RDA")
+  load("output_loop_df_TNBC_new_1_clusters_6.RDA")
+  de <- output_loop_df_TNBC_new_1_clusters_6
+  
+  Idents(obj) <- "Idents_new4"
+  # t_cells <- subset(obj,celltype_broad=="T cells")
+  de_genes <- FindMarkers(obj, ident.1 = "CD8_Pre",ident.2 = "CD8_On",
+                          group.by = "Idents_new4")
+  # ,"CD8_effector_memory"
+  # Question - was the DE as requested?
+  # de_genes <- FindMarkers(obj, ident.1 = "T cells")
+  # de_genes <- read.csv("C:/Users/stavnaky/Desktop/Chen Sharon/diff_exp_between_t_cells_and_rest.csv",row.names = "X")
+  gene_list <- de_genes$avg_log2FC
+  names(gene_list) <- rownames(de_genes)
+  
+  # Convert gene names to Entrez IDs
+  gene_list <- sort(gene_list, decreasing = TRUE)
+  gene_list_ids <- bitr(names(gene_list), fromType="SYMBOL", toType="ENTREZID", OrgDb="org.Hs.eg.db")
+  gene_list <- gene_list[gene_list_ids$SYMBOL]
+  names(gene_list) <- gene_list_ids$ENTREZID
+  
+  # Run GSEA
+  library(stats)
+  ego <- gseGO(
+    geneList      = gene_list,   # ranked gene vector
+    OrgDb         = org.Hs.eg.db,
+    keyType       = "ENTREZID",
+    ont           = "BP",
+    pAdjustMethod = "BH",
+    verbose       = FALSE
+  )
+  ego_sim <- pairwise_termsim(ego)
+  
+  p <- treeplot(ego_sim)
+  p
+  # p<-dotplot(ego, showCategory = 20)
+  pdf("Fig3B.pdf",width=12,height=10)
+  print(p)
+  dev.off()
+  
+  
+  #Fig3C
+  gene_list <- c("BMP1","LOX","LOXL1","LOXL2")
+  summary_df <- data.frame(gene=character(),
+                           on_plus=character(),
+                           on_minus=character(),
+                           pre_plus=character(),
+                           pre_minus=character(),
+                           OR=numeric(), 
+                           lower=numeric(),
+                           upper=numeric(), 
+                           pval=numeric())
+  i=1
+  for(gene in gene_list){
+    activated_cd8_on <- subset(obj, 
+      subset = Idents_new6 == "Activa
+      ted_CD8"&
+        timepoint == "On")
+    activated_cd8_pre <- subset(obj, 
+     subset = Idents_new6 == "Activated_CD8"&
+     timepoint == "Pre")
+    num_activated_cd8_gene_on = 
+      length(which(activated_cd8_on@assays$RNA@data[gene,]>0))
+    num_activated_cd8_gene_pre = 
+      length(which(activated_cd8_pre@assays$RNA@data[gene,]>0))
+    num_activated_cd8_no_gene_on = 
+      length(which(activated_cd8_on@assays$RNA@data[gene,]==0))
+    num_activated_cd8_no_gene_pre = 
+      length(which(activated_cd8_pre@assays$RNA@data[gene,]==0))
+    
+    cont.table <- matrix(c(num_activated_cd8_gene_on,num_activated_cd8_no_gene_on,
+                           num_activated_cd8_gene_pre,num_activated_cd8_no_gene_pre),
+                         nrow=2, byrow=TRUE)
+    
+    dimnames(cont.table) <- list(
+      Timepoint = c("On", "Pre"),
+      BMP1 = c(paste(sep="",gene,"+"), paste(sep="",gene,"-"))
+    )
+    cont.table %>%
+      as.data.frame() %>%
+      gt() %>%
+      tab_header(
+        title = paste(sep="","Contingency Table for ",gene)
+      ) %>%
+      fmt_number(columns = everything(), decimals = 0)
+    # print(cont.table)
+    # print(fisher.test(cont.table))
+    fisher = fisher.test(cont.table)
+    on_plus = num_activated_cd8_gene_on
+    on_minus = num_activated_cd8_no_gene_on
+    pre_plus = num_activated_cd8_gene_pre
+    pre_minus = num_activated_cd8_no_gene_pre
+    OR = fisher$estimate
+    lower = as.numeric(fisher$conf.int[1])
+    upper = as.numeric(fisher$conf.int[2])
+    pval = as.numeric(fisher$p.value)
+    summary_df[i,] = c(gene,on_plus,on_minus,pre_plus,pre_minus,OR,lower,upper,pval)
+    i=i+1
+  }
+  
+  p <- ggplot(summary_df, aes(x = gene, y = as.numeric(OR))) +
+    geom_point(aes(color = pval > 0.05), size = 4) +
+    geom_errorbar(aes(ymin = as.numeric(lower), ymax = as.numeric(upper)), width = 0.25, linewidth = 0.8) +
+    geom_hline(yintercept = 1, linetype = "dashed", color = "grey40") +
+    # scale_y_log10() +
+    coord_flip() +
+    labs(y = "Odds Ratio", x = NULL, color = "") +
+    theme_classic(base_size = 14) +
+    theme(
+      axis.text = element_text(size = 12),
+      axis.title.y = element_blank(),
+      legend.position = "top"
+    )+
+    guides(color = "none")
+    ggsave(plot = p,filename="Fig3C.png",width=8,height=6,dpi=1200)
+    ggsave(plot = p,filename="Fig3C.pdf",width=8,height=6,dpi=1200)
+  
+  df_long <- summary_df %>%
+    pivot_longer(
+      cols = c(on_plus, on_minus, pre_plus, pre_minus),
+      names_to = c("Timepoint", "Status"),
+      names_sep = "_",
+      values_to = "Count"
+    ) %>%
+    mutate(
+      Timepoint = ifelse(Timepoint == "on", "On", "Pre"),
+      Status = ifelse(Status == "plus", "+", "-"),
+      Count = as.numeric(Count)
+    )
+  
+  
+  
+  ggplot(df_long, aes(x = Timepoint, y = Count, fill = Status)) +
+    geom_col(position = "stack") +
+    facet_wrap(~gene, nrow = 1) +
+    labs(y = "Cell count", fill = "Status") +
+    theme_classic(base_size = 14) +
+    theme(
+      strip.background = element_blank(),
+      strip.text = element_text(size = 12, face = "bold")
+    )
+  
+  cont.table <- summary_df %>%
+    select(gene, pre_minus, pre_plus, on_minus, on_plus) %>%
+    gt(rowname_col = "gene") %>%   # use gene as stub (row labels)
+    cols_label(
+      on_plus   = "On+",
+      on_minus  = "On-",
+      pre_plus  = "Pre+",
+      pre_minus = "Pre-"
+    ) %>%
+    fmt_number(decimals = 0) %>%
+    tab_style(
+      style = cell_text(weight = "bold"),
+      locations = cells_column_labels()
+    ) %>%
+    tab_style(
+      style = cell_text(weight = "bold"),
+      locations = cells_stub()
+    ) %>%
+    tab_style(
+      style = cell_borders(
+        sides = "all",
+        color = "gray",
+        weight = px(1)
+      ),
+      locations = cells_body(columns = everything())
+    ) %>%
+    tab_style(
+      style = cell_borders(
+        sides = "all",
+        color = "gray",
+        weight = px(1)
+      ),
+      locations = cells_column_labels(columns = everything())
+    ) %>%
+    tab_style(
+      style = cell_borders(
+        sides = "all",
+        color = "gray",
+        weight = px(1)
+      ),
+      locations = cells_stub()
+    ) %>%
+    tab_style(
+      style = cell_borders(
+        sides = "all",
+        color = "gray",
+        weight = px(1)
+      ),
+      locations = cells_stubhead()
+    )  %>%
+    cols_width(everything() ~ px(75)) %>%
+    cols_align(
+      align =  "center",
+      columns = everything()
+    )
+  cont.table
+  setwd("C:/Users/stavnaky/Desktop/Chen Sharon")
+  gtsave(cont.table, "Fig3C_table.png")
+  gtsave(cont.table, "Fig3C_table.pdf")  
+  
+  
+  
+#Pseudobulk
+Tcells <- subset(obj, subset = celltype_broad == "T cells")
+Tcells$ps_group <- ifelse(Tcells$Idents_new6 == "Activated_CD8",
+                          "Activated_CD8",
+                          "Other_Tcells")
+
+
+counts <- Tcells[["RNA"]]@counts
+
+pb <- AggregateExpression(
+  Tcells,
+  group.by = c("patient_id", "ps_group"),
+  assays = "RNA",
+  slot = "counts"
+)$RNA
+
+library(tidyr)
+pb_meta <- tibble(name = colnames(pb)) %>%
+  separate(name, into = c("sample", "group"), sep = "_", extra = "merge")
+
+library(DESeq2)
+
+dds <- DESeqDataSetFromMatrix(
+  countData = pb,
+  colData = pb_meta,
+  design = ~ group
+)
+
+dds <- DESeq(dds)
+
+res <- results(dds, contrast = c("group", "Activated-CD8", "Other-Tcells"))
+
+res_df <- as.data.frame(res)
+res_df$gene <- rownames(res_df)
+
+
+
+#####
+# Required libs
+library(DESeq2)
+library(pheatmap)
+
+# Packages (install if needed)
+library(Seurat)
+library(tibble)
+library(dplyr)
+library(tidyr)
+library(DESeq2)
+library(ggplot2)
+library(pheatmap)
+library(apeglm)   # optional for lfcShrink
+TNBC <- readRDS("C:/Users/stavnaky/Desktop/Chen Sharon/TNBC_1.rds")
+obj <- TNBC
+new_cluster_ids <- c(
+  "CD4_effector_memory" = "T cells",
+  "CD8_effector_memory" = "T cells",
+  "Activated_CD8"       = "T cells",
+  "TH1_CD4"             = "T cells",
+  "B_plasma_cell"       = "Plasma cells",
+  "B_memory"            = "B cells",
+  "Macrophages"         = "Macrophages",
+  "Monocyte"            = "Monocytes",
+  "DC"                  = "DCs"
+)
+obj$celltype_broad <- plyr::mapvalues(
+  x = Idents(obj),
+  from = names(new_cluster_ids),
+  to = new_cluster_ids
+)
+# Required packages
+library(Seurat)
+library(dplyr)
+library(DESeq2)
+library(ggplot2)
+library(pheatmap)
+#Subset
+cd8_activated_t_cells = subset(x = obj, subset = Idents_new6 == "Activated_CD8")
+
+counts <- GetAssayData(cd8_activated_t_cells, assay = "RNA", layer = "counts")
+meta <- cd8_activated_t_cells@meta.data
+meta$sample_label <- paste0(as.character(meta$patient_id), "_", as.character(meta$timepoint))
+table(meta$timepoint)
+table(meta$sample_label)  # cells per pseudobulk sample
+unique_samples <- unique(meta$sample_label)
+cat("Number of pseudobulk samples (patient_timepoint):", length(unique_samples), "\n")
+pb_counts <- matrix(0, nrow = nrow(counts), ncol = length(unique_samples))
+rownames(pb_counts) <- rownames(counts)
+colnames(pb_counts) <- unique_samples
+
+for (s in unique_samples) {
+  cols <- which(meta$sample_label == s)
+  if (length(cols) == 1) {
+    pb_counts[, s] <- counts[, cols]
+  } else {
+    pb_counts[, s] <- rowSums(as.matrix(counts[, cols, drop = FALSE]))
+  }
+}
+storage.mode(pb_counts) <- "double"
+coldata <- data.frame(
+  sample = colnames(pb_counts),
+  timepoint = sapply(strsplit(colnames(pb_counts), "_"), function(x) paste0(x[length(x)])),
+  patient_id = sapply(strsplit(colnames(pb_counts), "_"), function(x) paste0(paste0(x[-length(x)], collapse = "_")))
+)
+rownames(coldata) <- coldata$sample
+coldata$timepoint <- factor(coldata$timepoint, levels = c("Pre", "On"))  # make Pre the reference
+print(table(coldata$timepoint))
+
+#gene filtration
+min_total_counts <- 10      # adjust if you want stricter/looser filtering
+keep_genes <- rowSums(pb_counts) >= min_total_counts
+pb_counts_filt <- pb_counts[keep_genes, , drop = FALSE]
+
+dds <- DESeqDataSetFromMatrix(countData = pb_counts_filt,
+                              colData = coldata,
+                              design = ~ timepoint)
+
+dds <- estimateSizeFactors(dds)
+dds <- DESeq(dds)
+# 7) VST for QC and PCA
+
+vsd <- vst(dds, blind = TRUE)
+vsd_mat <- assay(vsd)
+
+pca_df <- prcomp(t(vsd_mat))
+percent_var <- round(100 * (pca_df$sdev^2) / sum(pca_df$sdev^2), 1)
+pca_df_scores <- as.data.frame(pca_df$x[, 1:2])
+pca_df_scores$sample <- rownames(pca_df_scores)
+pca_df_scores$timepoint <- coldata[rownames(pca_df_scores), "timepoint"]
+
+ggplot(pca_df_scores, aes(PC1, PC2, color = timepoint, label = sample)) +
+  geom_point(size = 3) +
+  xlab(paste0("PC1: ", percent_var[1], "%")) +
+  ylab(paste0("PC2: ", percent_var[2], "%")) +
+  ggtitle("PCA of pseudobulk samples (VST)") +
+  theme_minimal()
+
+res <- results(dds, contrast = c("timepoint", "On", "Pre"))
+
+lfc_shrunk <- tryCatch({
+  lfcShrink(dds, coef = paste0("timepoint_On_vs_Pre"), type = "apeglm")
+}, error = function(e) {
+  # fallback: find coef number for timepoint and use normal shrink
+  cn <- resultsNames(dds)
+  tp_coef_index <- grep("timepoint", cn)[1]
+  message("apeglm shrink failed, falling back to normal shrink (coef index = ", tp_coef_index, ")")
+  lfcShrink(dds, coef = tp_coef_index, type = "normal")
+})
+res_df <- as.data.frame(lfc_shrunk)
+res_df$gene <- rownames(res_df)
+res_df <- res_df %>% arrange(padj, pvalue)
+
+pre_cols <- rownames(coldata)[coldata$timepoint == "Pre"]
+on_cols  <- rownames(coldata)[coldata$timepoint == "On"]
+res_df$mean_Pre <- rowMeans(pb_counts_filt[, pre_cols, drop = FALSE])
+res_df$mean_On  <- rowMeans(pb_counts_filt[, on_cols,  drop = FALSE])
+
+plotMA(res, main = "DESeq2 MA: On vs Pre (CD8 Activated)", ylim = c(-5, 5))
+
+
+# 10) optional: top variable genes heatmap (VST)
+topn <- 50
+top_genes <- head(order(rowVars(vsd_mat), decreasing = TRUE), topn)
+annotation_col <- data.frame(timepoint = coldata$timepoint)
+rownames(annotation_col) <- colnames(vsd_mat)
+pheatmap(vsd_mat[top_genes, , drop = FALSE], cluster_rows = TRUE, cluster_cols = TRUE,
+         annotation_col = annotation_col, show_rownames = FALSE)
+
+
+HSPA1B<-data.frame(timepoint=character(), counts=integer(),sample=character())
+group_vector <- ifelse(grepl("Pre$", colnames(counts(dds, normalized = TRUE))), "Pre", "On")
+counts_vector <- counts(dds, normalized = TRUE)["HSPA1B",]
+sample_vector <- sub("_(Pre|On)$", "", colnames(counts(dds, normalized = TRUE)))
+HSPA1B<-data.frame(timepoint=group_vector, counts=counts_vector,
+                   sample=sample_vector)
+p_value <- res_df["HSPA1B","pvalue"]
+#Plot
+ggplot(HSPA1B, aes(x = timepoint, y = counts, fill = timepoint)) +
+  geom_violin(trim = FALSE, alpha = 0.4) +
+  geom_boxplot(width = 0.2, outlier.shape = NA, alpha = 0.7) +
+  geom_jitter(aes(color = timepoint),
+              width = 0.1, size = 2, alpha = 0.9) +
+  theme_classic(base_size = 14) +
+  labs(title = paste("HSPA1B expression in CD8+ activated T cells", p_value),
+       x = "",
+       y = "Counts") +
+  scale_fill_brewer(palette = "Set2") +
+  scale_color_brewer(palette = "Set2")+
+  stat_compare_means()
+
+
+group_vector <- ifelse(grepl("Pre$", colnames(pb_counts)), "Pre", "On")
+counts_vector <- pb_counts["BMP1",]
+sample_vector <- sub("_(Pre|On)$", "", colnames(pb_counts))
+BMP1<-data.frame(timepoint=group_vector, counts=counts_vector,
+                   sample=sample_vector)
+#Plot
+library(ggpubr)
+ggplot(BMP1, aes(x = timepoint, y = counts, fill = timepoint)) +
+  geom_violin(trim = FALSE, alpha = 0.4) +
+  geom_boxplot(width = 0.2, outlier.shape = NA, alpha = 0.7) +
+  geom_jitter(aes(color = timepoint),
+              width = 0.1, size = 2, alpha = 0.9) +
+  theme_classic(base_size = 14) +
+  labs(title = "BMP1 expression in CD8+ activated T cells",
+       x = "",
+       y = "Counts") +
+  scale_fill_brewer(palette = "Set2") +
+  scale_color_brewer(palette = "Set2")+
+  stat_compare_means()
+
+
+FeaturePlot(cd8_activated_t_cells,"BMP1")
+DimPlot(obj)
+
+
+#####
+#Nebula
+# install.packages("nebula")
+library(devtools)
+library(nebula)
+# ’counts’ should be genes × cells (raw integer counts)
+counts <- GetAssayData(cd8_activated_t_cells, layer = "RNA", slot = "counts")
+
+# ‘id’ is a vector identifying patient/subject per cell
+id <- cd8_activated_t_cells@meta.data$patient_id
+
+# Extract patient IDs
+patient_ids <- cd8_activated_t_cells@meta.data$patient_id
+
+# Get order that groups by patient
+ord <- order(patient_ids)
+
+# Reorder counts and metadata
+counts_ordered <- counts[, ord]
+meta_ordered   <- cd8_activated_t_cells@meta.data[ord, ]
+id_ordered     <- meta_ordered$patient_id
+
+# Build model matrix for predictors — here timepoint
+pred <- model.matrix(~ timepoint, data = meta_ordered)
+neb_res <- nebula(count = counts_ordered,
+                  id    = id_ordered,
+                  pred  = pred)
+
+Activated_cd8_tcells_summary <- neb_res$summary
+
+#TODO- Do the same for T cells and for All.
+
+#Tcells
+Tcells <- subset(obj, subset = celltype_broad == "T cells")
+
+counts <- GetAssayData(Tcells, layer = "RNA", slot = "counts")
+
+# ‘id’ is a vector identifying patient/subject per cell
+id <- Tcells@meta.data$patient_id
+
+# Extract patient IDs
+patient_ids <- Tcells@meta.data$patient_id
+
+# Get order that groups by patient
+ord <- order(patient_ids)
+
+# Reorder counts and metadata
+counts_ordered <- counts[, ord]
+meta_ordered   <- Tcells@meta.data[ord, ]
+id_ordered     <- meta_ordered$patient_id
+
+# Build model matrix for predictors — here timepoint
+pred <- model.matrix(~ timepoint, data = meta_ordered)
+neb_res <- nebula(count = counts_ordered,
+                  id    = id_ordered,
+                  pred  = pred)
+
+Tcells_summary <- neb_res$summary
+
+
+#All immune cells
+counts <- GetAssayData(obj, layer = "RNA", slot = "counts")
+
+# ‘id’ is a vector identifying patient/subject per cell
+id <- obj@meta.data$patient_id
+
+# Extract patient IDs
+patient_ids <- obj@meta.data$patient_id
+
+# Get order that groups by patient
+ord <- order(patient_ids)
+
+# Reorder counts and metadata
+counts_ordered <- counts[, ord]
+meta_ordered   <- obj@meta.data[ord, ]
+id_ordered     <- meta_ordered$patient_id
+
+# Build model matrix for predictors — here timepoint
+pred <- model.matrix(~ timepoint, data = meta_ordered)
+neb_res <- nebula(count = counts_ordered,
+                  id    = id_ordered,
+                  pred  = pred)
+
+All_summary <- neb_res$summary
+library(org.Hs.eg.db)
+library(clusterProfiler)
+library(dplyr)
+
+All_summary$entrez <- mapIds(
+  org.Hs.eg.db,
+  keys = All_summary$gene,
+  keytype = "SYMBOL",
+  column = "ENTREZID",
+  multiVals = "first"
+)
+All_summary <- All_summary %>% filter(!is.na(entrez))
+
+eps <- min(All_summary$p_timepointPre[All_summary$p_timepointPre > 0])
+All_summary$p_timepointPre[All_summary$p_timepointPre == 0] <- eps
+
+All_summary$rank_metric <- All_summary$logFC_timepointPre * -log10(All_summary$p_timepointPre)
+
+gene_list <- All_summary$rank_metric
+names(gene_list) <- All_summary$entrez
+
+gene_list <- sort(gene_list, decreasing = TRUE)
+
+gsea_res <- gseGO(
+  gene      = gene_list,
+  OrgDb     = org.Hs.eg.db,
+  ont       = "BP",
+  minGSSize = 10,
+  pvalueCutoff = 0.05,
+  verbose   = FALSE
+)
+library(enrichplot)
+enrichres2 <- pairwise_termsim(gsea_res) # calculate pairwise similarities of the enriched terms using Jaccard’s similarity index
+g1<-treeplot(enrichres2,fontsize = 4)
+treeplot(enrichres2,fontsize=3)  # Adjust the value as needed
+
+
+
+
