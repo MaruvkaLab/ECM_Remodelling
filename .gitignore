@@ -1,0 +1,10 @@
+# raw and processed data are not tracked (see README "Data")
+data/
+results/
+*.rds
+*.RDS
+*.rda
+*.RData
+*.Rhistory
+.Rproj.user/
+ref_TILAtlas*.rds
