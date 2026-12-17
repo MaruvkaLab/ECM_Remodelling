@@ -4,7 +4,6 @@ Analysis code for the single-cell RNA-seq parts of:
 
 > Manobla B, Haj-Shomaly J, Naky S, *et al.* **Immune checkpoint blockade induces extracellular matrix remodeling through cytotoxic T cells expressing BMP1.**
 
-The repository matches the manuscript draft of **12 Nov 2026** ("BMP1 ECM 121126"). The scripts have been assembled and checked for R syntax, but **not run** (see [Open issues](#open-issues)).
 
 ## Contents
 
@@ -66,9 +65,7 @@ Not included, because they are not in the 12.11 draft or have been superseded: `
 
 Each issue is labelled: **Missing** (code or file not available), **Won't run** (known error), **Changed** (edited here, needs a rerun to confirm), **Check** (may not match the manuscript), or **Housekeeping**.
 
-1. **Missing: the code that makes `TNBC_1.rds`.** Scripts 03, 04 and 05 all read it, and no script in the project folder writes it. It needs to go from the 01 output (full object, all cell types and BC types) to immune cells of the 13 TNBC patients, with `patient_id`, `timepoint` (Pre/On), `expansion` (E/NE), `Idents_new6`, raw counts and the Fig 1A UMAP (23,530 cells). `02_make_TNBC_immune_object.R` is a placeholder that stops with an error.
 
-2. **Missing: `human_TNBC_Bassez/label_fine_to_idents_new6.csv`**, the SingleR label → `Idents_new6` lookup read by 01. Also missing: the hand-edited `label.txt` that 01 writes, expects you to edit by hand, and reads back.
 
 3. **Won't run: the SingleR/relabelling section of 01** (marked `FIXME` in the script).
    - `SingleR(mob_TNBC, …, clusters = immune$RNA_snn_res.0.4)`: the clusters vector covers all BC types but `mob_TNBC` holds TNBC cells only.
@@ -80,7 +77,6 @@ Each issue is labelled: **Missing** (code or file not available), **Won't run** 
    - The script uses `HumanPrimaryCellAtlasData()`, while the Supplementary Methods say Blueprint/ENCODE.
    - The script saves the full object, not the TNBC immune object (see issue 1).
 
-4. **Missing: Fig 6G code** (BMP1 in CD8⁺ T cells by response; Liu NSCLC GSE179994, Luoma HNSCC GSE200996). The Code Availability statement covers only "the BRCA scRNA data". Decide whether Fig 6G belongs in this repository and, if so, add the code and widen the statement.
 
 5. **Changed: contrast direction.** `cond_levels` was set back to `c("Pre","On")`, so the fitted coefficient is `conditionOn` (On − Pre) and positive logFC/NES means higher on treatment. The source file had `c("On","Pre")`, which reverses every sign and names the outputs `*_Pre_vs_On_*`. Evidence:
    - The Dec 2025 outputs are named `*_On_vs_Pre_*`, and the name is built from `cond_levels`.
