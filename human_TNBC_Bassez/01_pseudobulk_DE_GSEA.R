@@ -54,8 +54,9 @@ library(GOSemSim)   # Useful for pairwise_termsim if not automatically loaded
 ## ----------------------------------------
 ## 1. Parameters
 ## ----------------------------------------
+setwd("C:/Users/stavnaky/ECM_Remodelling")
 dir.create("results/bassez/pseudobulk", recursive = TRUE, showWarnings = FALSE)
-tnbc_rds_path <- "results/bassez/TNBC_1.rds"   # output of 02
+tnbc_rds_path <- "C:/Users/stavnaky/Desktop/Chen Sharon/TNBC_1.rds"   # output of 02
 tnbc <- readRDS(tnbc_rds_path)
 
 #Filter only PRE/ only On/ both
