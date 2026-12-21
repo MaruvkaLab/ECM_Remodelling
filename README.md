@@ -9,11 +9,9 @@ Analysis code for the single-cell RNA-seq parts of:
 
 | Script | Produces | Status |
 |---|---|---|
-| `human_TNBC_Bassez/01_build_object.R` | Bassez Seurat object: QC, clustering, immune selection, SingleR | Does not run as is (issues 2, 3) |
-| `human_TNBC_Bassez/02_make_TNBC_immune_object.R` | `TNBC_1.rds` (immune cells, 13 TNBC patients) | **Placeholder: code missing** (issue 1) |
-| `human_TNBC_Bassez/03_pseudobulk_DE_GSEA.R` | Fig 1B, Fig S1B, Tables S3–S4 | Edited (issues 5–8) |
-| `human_TNBC_Bassez/04_FigS4_T_myeloid_subsets.R` | Fig S4A–G and its tables | Edited (issue 9) |
-| `human_TNBC_Bassez/05_Fig1A_FigS1A.R` | Fig 1A, Fig S1A | Check (issue 12) |
+| `human_TNBC_Bassez/01_pseudobulk_DE_GSEA.R` | Fig 1B, Fig S1B, Tables S3–S4 | Edited (issues 5–8) |
+| `human_TNBC_Bassez/02_FigS4_T_myeloid_subsets.R` | Fig S4A–G and its tables | Edited (issue 9) |
+| `human_TNBC_Bassez/03_Fig1A_FigS1A.R` | Fig 1A, Fig S1A | Check (issue 12) |
 | `mouse_TNBC_Hollern/hollern_analysis.R` | Fig S1C; tables behind Fig S1D–F | Check (issues 14–16) |
 | — | Fig 6G (NSCLC, HNSCC) | **Code missing** (issue 4) |
 
