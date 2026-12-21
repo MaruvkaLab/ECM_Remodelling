@@ -59,6 +59,15 @@ Packages: Seurat (v5), SingleR, celldex, SingleCellExperiment, edgeR, limma, clu
 
 Not included, because they are not in the 12.11 draft or have been superseded: `R for paper (not final)` and the older copies currently on GitHub; `Bassez et al/scripts/*` (FigS15/16/17 drafts, condor pipeline, patient table); `shared_PB_edgeR_QL_GSEA_2.R`; earlier `Reanalyzing_TNBC_*` versions; and the Zhang, Yost, Bi, Pozniak and Alvarez analyses.
 
+## Known differences from the submitted manuscript
+
+Running this code gives the following, which differ from numbers in the submitted text:
+
+- **All immune cells, GO BP GSEA:** 19 significantly altered terms (text: 21). The four ECM terms named in the text are all reproduced (NES ≈ −2.07).
+- **Macrophages, GO BP GSEA:** 61 significant terms, 3 of them ECM-related (text: 3/33).
+- **ECM term count in the summary table** (`n_sig_pathways_ecm`): 3 for all immune cells, because the regex used for that column does not match "external encapsulating structure organization"; the text names 4.
+
+All DE results are reproduced exactly (e.g. 19 DEGs in all immune cells, CH25H log2FC +4.47).
 ## Open issues
 
 Each issue is labelled: **Missing** (code or file not available), **Won't run** (known error), **Changed** (edited here, needs a rerun to confirm), **Check** (may not match the manuscript), or **Housekeeping**.
