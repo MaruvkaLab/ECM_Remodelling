@@ -25,7 +25,7 @@ library(ggpubr)    # stat_compare_means
 fig_dir <- "results/bassez/figures"
 dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
 
-obj <- readRDS("results/bassez/TNBC_1.rds")
+obj <- readRDS("data/Bassez/TNBC_1.rds")
 
 ## The mapping below is applied to the object's ACTIVE identity, as in the
 ## source file. It must be Idents_new6 (README issue 12).

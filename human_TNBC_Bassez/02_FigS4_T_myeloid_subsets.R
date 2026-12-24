@@ -20,7 +20,7 @@
 
 if (!exists("run_DE_GSEA_for_levels") || !exists("tnbc")) {
   message("03 objects not found in this session - sourcing 03_pseudobulk_DE_GSEA.R")
-  source("human_TNBC_Bassez/03_pseudobulk_DE_GSEA.R")
+  source("human_TNBC_Bassez/01_pseudobulk_DE_GSEA.R")
 }
 
 ###############################################################################
