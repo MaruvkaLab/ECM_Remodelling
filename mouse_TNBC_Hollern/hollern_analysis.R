@@ -34,7 +34,7 @@ dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 ##   "deposited" = the object behind the published figures (data/hollern/, Zenodo)
 ## If hollern_make_object.R warned that its result differs from the deposited
 ## object, use "deposited" to reproduce the published results.
-OBJECT <- "made"
+OBJECT <- "deposited"
 
 obj_path <- switch(OBJECT,
                    made      = file.path(out_dir,  "hollern_processed.rds"),
